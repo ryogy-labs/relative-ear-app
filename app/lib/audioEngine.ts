@@ -20,11 +20,25 @@ const SOUNDFONT_NAMES = {
   guitar: "acoustic_guitar_nylon",
 } as const;
 
-// Per-instrument gain multipliers — tuned so perceived loudness matches Synth
+// Per-instrument gain, set by measurement rather than by ear. The raw MusyngKite samples
+// peak near -30 dBFS (piano) and -22.5 dBFS (guitar), so the old 1.5 / 1.1 left both well
+// below the synth instead of matching it. These are aimed at equal loudness over the first
+// 300 ms — roughly the ear's integration window — which lands all three instruments within
+// about 3 dB of each other rather than at matching peaks; a struck note carries far less
+// energy than a held sine of the same height.
+//
+// The piano's transient is tall enough that two of them in harmony mode reach into the
+// soft clip. That is deliberate: capping the gain low enough to stay clear would leave the
+// instrument roughly 9 dB below the synth, and the clip only rounds the leading transient.
 const SOUNDFONT_GAIN: Record<SampleInstrument, number> = {
-  piano: 1.5,
-  guitar: 1.1,
+  piano: 14,
+  guitar: 6,
 };
+
+// The raw samples open with a transient far above their body, so peak-limited gain left
+// them quiet. Easing the attack past soundfont-player's 10 ms default trims that spike
+// and lets the note carry more level for the same headroom.
+const SAMPLE_ATTACK_SECONDS = 0.03;
 
 // Flat-notation note names matching gleitz soundfont file keys
 const NOTE_NAMES = ["C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B"] as const;
@@ -46,11 +60,27 @@ function freqToMidi(freq: number): number {
   return Math.round(69 + 12 * Math.log2(freq / 440));
 }
 
-// Measured output was around -14 dBFS peak / -30 dBFS RMS, which is what users report as
-// too quiet. 2.5x puts a single synth note at roughly -6 dBFS; the worst case is a minor
-// second in harmony mode, where the two sines line up closely enough to reach ~0.86 —
-// still short of full scale.
-const MASTER_GAIN = 2.5;
+// Every source is normalised to a common level before this, so the master is a plain
+// output trim. Loudness now comes from the held envelope below rather than from a tall
+// peak, which is what keeps harmony mode clear of the clip guard.
+const MASTER_GAIN = 1;
+
+// The answer sound effects sit just under the notes: they should register without
+// competing with the interval the user is trying to hear. Short blips also read as
+// quieter than a held tone at equal peak, so the gap is deliberately small.
+export const SFX_MASTER_GAIN = MASTER_GAIN * 0.8;
+
+// Peak of a single synth note before the master trim.
+const SYNTH_PEAK = 0.25;
+
+// The old envelope decayed exponentially across the entire note, so the peak lasted an
+// instant and the average level — which is what the ear judges loudness by — sat far
+// below it. Holding the tone instead buys loudness without a taller peak, and a steady
+// pitch is easier to compare against the second note than one already fading out.
+const SYNTH_ATTACK_SECONDS = 0.015;
+const SYNTH_DECAY_SECONDS = 0.12;
+const SYNTH_RELEASE_SECONDS = 0.08;
+const SYNTH_SUSTAIN_RATIO = 0.75;
 
 // Below the threshold the curve is exactly linear, so ordinary playback passes through
 // untouched and only a genuine overload gets rounded off. A WaveShaper with oversample
@@ -83,9 +113,9 @@ function createSoftClipCurve() {
  * should connect to instead of `context.destination`. Both the engine and the sound
  * effects keep their own context, so each one needs its own chain.
  */
-export function createMasterChain(context: AudioContext): GainNode {
+export function createMasterChain(context: AudioContext, gain: number = MASTER_GAIN): GainNode {
   const masterGain = context.createGain();
-  masterGain.gain.value = MASTER_GAIN;
+  masterGain.gain.value = gain;
 
   const softClip = context.createWaveShaper();
   softClip.curve = createSoftClipCurve();
@@ -257,7 +287,11 @@ export class AudioEngine {
       if (player) {
         const midi = isMidiValue(midiOrFreq) ? midiOrFreq : freqToMidi(midiOrFreq);
         const sfGain = SOUNDFONT_GAIN[this.activeInstrument as SampleInstrument];
-        player.play(midiToNoteName(midi), now, { duration: durationSeconds, gain: volume * sfGain });
+        player.play(midiToNoteName(midi), now, {
+          duration: durationSeconds,
+          gain: volume * sfGain,
+          attack: SAMPLE_ATTACK_SECONDS,
+        });
         return;
       }
       // Player missing — fall through to synth
@@ -265,7 +299,7 @@ export class AudioEngine {
       this.emit();
     }
 
-    // Synth: simple sine wave with exponential envelope
+    // Synth: sine wave with an attack / decay / sustain / release envelope
     const frequency = isMidiValue(midiOrFreq) ? midiToFrequency(midiOrFreq) : midiOrFreq;
     const oscillator = context.createOscillator();
     const gain = context.createGain();
@@ -273,8 +307,18 @@ export class AudioEngine {
     oscillator.type = "sine";
     oscillator.frequency.setValueAtTime(frequency, now);
 
+    const peakLevel = SYNTH_PEAK * volume;
+    const sustainLevel = peakLevel * SYNTH_SUSTAIN_RATIO;
+    // Each stage is capped against the note length so the shortest notes still get a
+    // recognisable envelope instead of a schedule that runs past their own end.
+    const attackEnd = now + Math.min(SYNTH_ATTACK_SECONDS, durationSeconds * 0.2);
+    const decayEnd = attackEnd + Math.min(SYNTH_DECAY_SECONDS, durationSeconds * 0.2);
+    const releaseStart = Math.max(decayEnd, now + durationSeconds - SYNTH_RELEASE_SECONDS);
+
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.exponentialRampToValueAtTime(0.20 * volume, now + 0.02);
+    gain.gain.exponentialRampToValueAtTime(peakLevel, attackEnd);
+    gain.gain.exponentialRampToValueAtTime(sustainLevel, decayEnd);
+    gain.gain.setValueAtTime(sustainLevel, releaseStart);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + durationSeconds);
 
     oscillator.connect(gain);

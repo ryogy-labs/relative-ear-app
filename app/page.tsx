@@ -6,6 +6,7 @@ import {
   AudioEngine,
   createMasterChain,
   resumeAudioContext,
+  SFX_MASTER_GAIN,
   type InstrumentKey,
   type SampleStatus,
 } from "./lib/audioEngine";
@@ -610,7 +611,7 @@ function useSfx(enabled: boolean) {
 
     if (!audioContextRef.current) {
       audioContextRef.current = new window.AudioContext();
-      masterGainRef.current = createMasterChain(audioContextRef.current);
+      masterGainRef.current = createMasterChain(audioContextRef.current, SFX_MASTER_GAIN);
     }
 
     await resumeAudioContext(audioContextRef.current);

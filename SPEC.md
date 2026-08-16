@@ -53,6 +53,8 @@
 - `AudioContext` の再開判定は「running 以外なら resume」とする。WebKit は割り込み時に非標準の `interrupted` state を使うため、`suspended` だけを見てはならない
 - すべての音は master gain → soft clip を経由して出力する。`context.destination` への直結を追加してはならない
 - クリップ防止には `WaveShaperNode`（`oversample: "none"`）を使う。`DynamicsCompressorNode` は 6ms の先読み遅延を持ち、かつ目標レベルでは音量を下げてしまうため使わない
+- 音色ごとのゲインはピーク一致ではなく、発音から 300ms（聴覚の積分時間相当）の RMS 一致を基準に決める
+- 効果音は出題音より小さくする。出題音より大きくしてはならない
 - 統計更新は回答時に即座にメモリ更新し、その後永続化する。履歴表示は `statsStore` の集計結果を正とする
 - 開発専用機能である virtual today と Force Pro は production では無効とする
 - 問題の重複回避ロジックや fixed root 時の再抽選ルールは `questionIdentity` を正とする
@@ -62,4 +64,6 @@
 - Web 版では課金できず、Pro フローの最終確認は iOS ネイティブ実機前提になる
 - 統計と entitlement はローカル保存ベースのため、バックアップやアカウント同期はない
 - Soundfont 読込は環境依存で失敗しうるため、sample instrument 選択時に synth へフォールバックする場合がある
+- Piano の Harmony 再生はピークが高く soft clip に入る。音量を揃えるための意図的なトレードオフで、削るのは先頭のトランジェントのみ
+- `soundfont-player` は `FluidR3_GM` 以外の soundfont 指定を MusyngKite にフォールバックするため、`MuseScore_General` の指定は効いていない
 - 効果音は AudioEngine とは別の `AudioContext` を使うため、両者の出力は OS 側で合成される。アプリ内の soft clip では両者の合計を抑えられない
