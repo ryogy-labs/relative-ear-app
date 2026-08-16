@@ -7,7 +7,7 @@
 - Framework: Next.js App Router + React + TypeScript
 - Audio: 独自 `AudioEngine` と `soundfont-player` を使い、synth / piano / guitar を切り替える。出力は master gain と soft clip を経由する
 - Native: Capacitor iOS 対応。Pro 購入は `cordova-plugin-purchase` を介した iOS ネイティブ課金を前提とする
-- iOS の `AVAudioSession` は `.playback` を設定し、マナーモードでも音が鳴るようにする。起動時と `applicationDidBecomeActive` の両方で再適用し、割り込み終了時にセッションを再アクティブ化する
+- iOS の `AVAudioSession` は `.playback` を設定し、`setActive(true)` まで行う。カテゴリ設定のみではマナーモードで鳴らない。起動時・`applicationDidBecomeActive`・割り込み終了時に適用する
 - Storage: 統計と entitlement は Capacitor Preferences を優先し、Web では `localStorage` にフォールバックする
 
 ## Structure
@@ -54,7 +54,8 @@
 - すべての音は master gain → soft clip を経由して出力する。`context.destination` への直結を追加してはならない
 - クリップ防止には `WaveShaperNode`（`oversample: "none"`）を使う。`DynamicsCompressorNode` は 6ms の先読み遅延を持ち、かつ目標レベルでは音量を下げてしまうため使わない
 - 音色ごとのゲインはピーク一致ではなく、発音から 300ms（聴覚の積分時間相当）の RMS 一致を基準に決める
-- 効果音は出題音より小さくする。出題音より大きくしてはならない
+- 効果音は出題音より小さくする。ただし差はピークで 1dB 程度に留める。短い音は同じピークでも小さく聞こえるため、大きく下げると聞こえなくなる
+- シンセのエンベロープ形状（減衰カーブ）は変更しない。既存ユーザーの音色体験が変わるため、音量調整はピーク値で行う
 - 統計更新は回答時に即座にメモリ更新し、その後永続化する。履歴表示は `statsStore` の集計結果を正とする
 - 開発専用機能である virtual today と Force Pro は production では無効とする
 - 問題の重複回避ロジックや fixed root 時の再抽選ルールは `questionIdentity` を正とする

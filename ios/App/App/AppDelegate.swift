@@ -7,14 +7,18 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
 
     var window: UIWindow?
 
-    // The WebView's default audio session follows the ring/silent switch, which leaves
-    // an ear training app completely silent in silent mode. `.playback` opts out of the
-    // switch and plays at full media volume. The session is not activated here so that
-    // launching the app does not interrupt whatever else is playing — WebAudio activates
-    // it on the first note.
+    // The WebView's default audio session follows the ring/silent switch, which leaves an
+    // ear training app silent in silent mode. `.playback` opts out of the switch.
+    //
+    // Setting the category alone is not enough: until the session is activated the
+    // WebView's own configuration wins and the switch still mutes everything. Activating
+    // it means opening the app stops whatever else was playing, which is the intended
+    // trade for an app whose whole purpose is listening to pitches.
     private func configureAudioSession() {
+        let session = AVAudioSession.sharedInstance()
         do {
-            try AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
+            try session.setCategory(.playback, mode: .default)
+            try session.setActive(true)
         } catch {
             print("Failed to configure audio session: \(error)")
         }
@@ -33,11 +37,6 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         }
 
         configureAudioSession()
-        do {
-            try AVAudioSession.sharedInstance().setActive(true)
-        } catch {
-            print("Failed to reactivate audio session after interruption: \(error)")
-        }
     }
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {

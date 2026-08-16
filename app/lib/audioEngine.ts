@@ -61,26 +61,23 @@ function freqToMidi(freq: number): number {
 }
 
 // Every source is normalised to a common level before this, so the master is a plain
-// output trim. Loudness now comes from the held envelope below rather than from a tall
-// peak, which is what keeps harmony mode clear of the clip guard.
+// output trim.
 const MASTER_GAIN = 1;
 
-// The answer sound effects sit just under the notes: they should register without
-// competing with the interval the user is trying to hear. Short blips also read as
-// quieter than a held tone at equal peak, so the gap is deliberately small.
-export const SFX_MASTER_GAIN = MASTER_GAIN * 0.8;
+// The answer sound effects sit just under the notes. The gap is deliberately small in
+// peak terms — under a decibel — because these are short blips, and a short sound already
+// reads as quieter than a sustained note of the same height. Opening a wider gap made them
+// disappear.
+export const SFX_MASTER_GAIN = MASTER_GAIN * 1.3;
 
 // Peak of a single synth note before the master trim.
-const SYNTH_PEAK = 0.25;
-
-// The old envelope decayed exponentially across the entire note, so the peak lasted an
-// instant and the average level — which is what the ear judges loudness by — sat far
-// below it. Holding the tone instead buys loudness without a taller peak, and a steady
-// pitch is easier to compare against the second note than one already fading out.
-const SYNTH_ATTACK_SECONDS = 0.015;
-const SYNTH_DECAY_SECONDS = 0.12;
-const SYNTH_RELEASE_SECONDS = 0.08;
-const SYNTH_SUSTAIN_RATIO = 0.75;
+//
+// The decaying envelope below only touches this peak for an instant, so loudness has to
+// come from the peak itself. Holding the note instead would buy roughly 11 dB for free,
+// but it changes the timbre enough that existing users would notice, so the original
+// shape stays and the level is bought with headroom.
+const SYNTH_PEAK = 0.36;
+const SYNTH_ATTACK_SECONDS = 0.02;
 
 // Below the threshold the curve is exactly linear, so ordinary playback passes through
 // untouched and only a genuine overload gets rounded off. A WaveShaper with oversample
@@ -299,7 +296,7 @@ export class AudioEngine {
       this.emit();
     }
 
-    // Synth: sine wave with an attack / decay / sustain / release envelope
+    // Synth: simple sine wave with exponential envelope
     const frequency = isMidiValue(midiOrFreq) ? midiToFrequency(midiOrFreq) : midiOrFreq;
     const oscillator = context.createOscillator();
     const gain = context.createGain();
@@ -307,18 +304,8 @@ export class AudioEngine {
     oscillator.type = "sine";
     oscillator.frequency.setValueAtTime(frequency, now);
 
-    const peakLevel = SYNTH_PEAK * volume;
-    const sustainLevel = peakLevel * SYNTH_SUSTAIN_RATIO;
-    // Each stage is capped against the note length so the shortest notes still get a
-    // recognisable envelope instead of a schedule that runs past their own end.
-    const attackEnd = now + Math.min(SYNTH_ATTACK_SECONDS, durationSeconds * 0.2);
-    const decayEnd = attackEnd + Math.min(SYNTH_DECAY_SECONDS, durationSeconds * 0.2);
-    const releaseStart = Math.max(decayEnd, now + durationSeconds - SYNTH_RELEASE_SECONDS);
-
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.exponentialRampToValueAtTime(peakLevel, attackEnd);
-    gain.gain.exponentialRampToValueAtTime(sustainLevel, decayEnd);
-    gain.gain.setValueAtTime(sustainLevel, releaseStart);
+    gain.gain.exponentialRampToValueAtTime(SYNTH_PEAK * volume, now + SYNTH_ATTACK_SECONDS);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + durationSeconds);
 
     oscillator.connect(gain);
