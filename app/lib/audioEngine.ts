@@ -29,12 +29,13 @@ const SOUNDFONT_NAMES = {
 // about 3 dB of each other rather than at matching peaks; a struck note carries far less
 // energy than a held sine of the same height.
 //
-// The piano's transient is tall enough that two of them in harmony mode reach into the
-// soft clip. That is deliberate: capping the gain low enough to stay clear would leave the
-// instrument roughly 9 dB below the synth, and the clip only rounds the leading transient.
+// Equal RMS still overstates the synth on a phone, though. A sine puts all of its energy
+// on the fundamental, and a phone speaker rolls the low end off hard, while these samples
+// carry harmonics that survive it — so on device the synth read as the quiet one despite
+// measuring louder. These sit below what the meter would suggest to correct for that.
 const SOUNDFONT_GAIN: Record<SampleInstrument, number> = {
-  piano: 14,
-  guitar: 6,
+  piano: 9,
+  guitar: 3.8,
 };
 
 // The raw samples open with a transient far above their body, so peak-limited gain left
@@ -78,14 +79,16 @@ export const SFX_MASTER_GAIN = MASTER_GAIN * 1.3;
 // come from the peak itself. Holding the note instead would buy roughly 11 dB for free,
 // but it changes the timbre enough that existing users would notice, so the original
 // shape stays and the level is bought with headroom.
-const SYNTH_PEAK = 0.36;
+const SYNTH_PEAK = 0.45;
 const SYNTH_ATTACK_SECONDS = 0.02;
 
 // Below the threshold the curve is exactly linear, so ordinary playback passes through
-// untouched and only a genuine overload gets rounded off. A WaveShaper with oversample
+// untouched and only a genuine overload gets rounded off. The threshold has to clear two
+// synth notes in harmony: a sine is the one signal here whose timbre visibly changes when
+// it is shaped, since the added harmonics have nothing to hide behind. A WaveShaper with oversample
 // "none" is memoryless and adds no latency, unlike DynamicsCompressorNode, which carries
 // a 6 ms lookahead — audio has to stay in step with the interval being played.
-const SOFT_CLIP_THRESHOLD = 0.7;
+const SOFT_CLIP_THRESHOLD = 0.85;
 const SOFT_CLIP_CURVE_SIZE = 4096;
 
 // The buffer is allocated explicitly so the curve types as Float32Array<ArrayBuffer>,
