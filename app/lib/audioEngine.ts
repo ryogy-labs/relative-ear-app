@@ -1,5 +1,7 @@
 import { instrument as loadSoundfont, type Player } from "soundfont-player";
 
+import { enableSilentModePlayback } from "./iosSilentModeAudio";
+
 export type InstrumentKey = "synth" | "piano" | "guitar";
 export type SampleStatus = "idle" | "downloading" | "ready" | "error";
 
@@ -181,6 +183,8 @@ export class AudioEngine {
   }
 
   async init(): Promise<void> {
+    // Runs from a tap, which is the only place iOS lets media playback start.
+    enableSilentModePlayback();
     await resumeAudioContext(this.getAudioContext());
   }
 
