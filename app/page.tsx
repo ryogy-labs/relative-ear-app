@@ -670,8 +670,11 @@ function useSfx(enabled: boolean) {
       }
 
       const now = audioContext.currentTime;
-      playTone(audioContext, 220, now, 0.14, "square", 0.14);
-      playTone(audioContext, 180, now + 0.11, 0.16, "sine", 0.11);
+      // Quieter than the correct sound, and quieter again than its amplitude suggests it
+      // needs to be: the square wave's harmonics make it read as louder than a sine at the
+      // same level.
+      playTone(audioContext, 220, now, 0.14, "square", 0.095);
+      playTone(audioContext, 180, now + 0.11, 0.16, "sine", 0.08);
     } catch {
       // Avoid UI-breaking errors on unsupported/restricted audio contexts.
     }

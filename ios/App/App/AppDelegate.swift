@@ -7,21 +7,49 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
 
     var window: UIWindow?
 
+    private var audioSessionGuard: Timer?
+
     // The WebView's default audio session follows the ring/silent switch, which leaves an
-    // ear training app silent in silent mode. `.playback` opts out of the switch.
+    // ear training app silent in silent mode. `.playback` opts out of the switch, and the
+    // session has to be activated as well or the WebView's own configuration keeps
+    // winning. Activating means opening the app stops whatever else was playing, which is
+    // the intended trade for an app whose whole purpose is listening to pitches.
     //
-    // Setting the category alone is not enough: until the session is activated the
-    // WebView's own configuration wins and the switch still mutes everything. Activating
-    // it means opening the app stops whatever else was playing, which is the intended
-    // trade for an app whose whole purpose is listening to pitches.
+    // Applying this once is not enough: WebKit reconfigures the session for itself when
+    // the page's AudioContext starts, which happens after launch and after every
+    // activation, so the category has to be re-asserted while the app is in front. See
+    // `startAudioSessionGuard`.
     private func configureAudioSession() {
         let session = AVAudioSession.sharedInstance()
         do {
             try session.setCategory(.playback, mode: .default)
             try session.setActive(true)
         } catch {
-            print("Failed to configure audio session: \(error)")
+            print("[audio] failed to configure session: \(error)")
         }
+    }
+
+    // Re-applies the category whenever something else has changed it. The check is a cheap
+    // property read; setCategory only runs when the value actually drifted.
+    private func enforcePlaybackCategory() {
+        let session = AVAudioSession.sharedInstance()
+        guard session.category != .playback else {
+            return
+        }
+        print("[audio] category drifted to \(session.category.rawValue) — reapplying .playback")
+        configureAudioSession()
+    }
+
+    private func startAudioSessionGuard() {
+        audioSessionGuard?.invalidate()
+        audioSessionGuard = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
+            self?.enforcePlaybackCategory()
+        }
+    }
+
+    private func stopAudioSessionGuard() {
+        audioSessionGuard?.invalidate()
+        audioSessionGuard = nil
     }
 
     // `.playback` is not mixable, so another app starting audio interrupts this one and
@@ -54,6 +82,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     func applicationWillResignActive(_ application: UIApplication) {
         // Sent when the application is about to move from active to inactive state. This can occur for certain types of temporary interruptions (such as an incoming phone call or SMS message) or when the user quits the application and it begins the transition to the background state.
         // Use this method to pause ongoing tasks, disable timers, and invalidate graphics rendering callbacks. Games should use this method to pause the game.
+        stopAudioSessionGuard()
     }
 
     func applicationDidEnterBackground(_ application: UIApplication) {
@@ -67,8 +96,8 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
 
     func applicationDidBecomeActive(_ application: UIApplication) {
         // Restart any tasks that were paused (or not yet started) while the application was inactive. If the application was previously in the background, optionally refresh the user interface.
-        // WebKit can reset the category around media playback, so re-assert it on every activation.
         configureAudioSession()
+        startAudioSessionGuard()
     }
 
     func applicationWillTerminate(_ application: UIApplication) {
