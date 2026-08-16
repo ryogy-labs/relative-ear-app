@@ -20,9 +20,35 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         }
     }
 
+    // `.playback` is not mixable, so another app starting audio interrupts this one and
+    // iOS hands the session back only when asked. Without this the WebView's
+    // AudioContext stays parked and the app is silent after the user returns.
+    @objc private func handleAudioSessionInterruption(_ notification: Notification) {
+        guard
+            let info = notification.userInfo,
+            let rawType = info[AVAudioSessionInterruptionTypeKey] as? UInt,
+            AVAudioSession.InterruptionType(rawValue: rawType) == .ended
+        else {
+            return
+        }
+
+        configureAudioSession()
+        do {
+            try AVAudioSession.sharedInstance().setActive(true)
+        } catch {
+            print("Failed to reactivate audio session after interruption: \(error)")
+        }
+    }
+
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         // Override point for customization after application launch.
         configureAudioSession()
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleAudioSessionInterruption(_:)),
+            name: AVAudioSession.interruptionNotification,
+            object: AVAudioSession.sharedInstance()
+        )
         return true
     }
 

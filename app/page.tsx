@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Capacitor } from "@capacitor/core";
-import { AudioEngine, type InstrumentKey, type SampleStatus } from "./lib/audioEngine";
+import { AudioEngine, resumeAudioContext, type InstrumentKey, type SampleStatus } from "./lib/audioEngine";
 import { getIsPro, setIsPro as persistIsPro } from "./lib/entitlements";
 import {
   buildQuestionKey,
@@ -605,9 +605,7 @@ function useSfx(enabled: boolean) {
       audioContextRef.current = new window.AudioContext();
     }
 
-    if (audioContextRef.current.state === "suspended") {
-      await audioContextRef.current.resume();
-    }
+    await resumeAudioContext(audioContextRef.current);
 
     return audioContextRef.current;
   }, [enabled]);

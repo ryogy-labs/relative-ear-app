@@ -46,6 +46,29 @@ function freqToMidi(freq: number): number {
   return Math.round(69 + 12 * Math.log2(freq / 440));
 }
 
+/**
+ * Resumes a context that iOS has parked.
+ *
+ * WebKit parks the context in a non-standard "interrupted" state whenever the audio
+ * session is taken away — another app starting playback, a call, Siri, an alarm — and
+ * it never leaves that state on its own. Checking only for "suspended" therefore
+ * leaves the app permanently silent once the user comes back from another app.
+ * "interrupted" is absent from the AudioContextState union, so the check is written
+ * as "anything that is not already running".
+ */
+export async function resumeAudioContext(context: AudioContext): Promise<void> {
+  if (context.state === "running" || context.state === "closed") {
+    return;
+  }
+
+  try {
+    await context.resume();
+  } catch {
+    // resume() rejects when it lands outside a user gesture; every playback path runs
+    // from a tap, so the next one retries.
+  }
+}
+
 export class AudioEngine {
   private audioContext: AudioContext | null = null;
 
@@ -78,10 +101,7 @@ export class AudioEngine {
   }
 
   async init(): Promise<void> {
-    const context = this.getAudioContext();
-    if (context.state === "suspended") {
-      await context.resume();
-    }
+    await resumeAudioContext(this.getAudioContext());
   }
 
   getStatus(): EngineStatus {
