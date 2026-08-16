@@ -7,6 +7,7 @@
 - Framework: Next.js App Router + React + TypeScript
 - Audio: 独自 `AudioEngine` と `soundfont-player` を使い、synth / piano / guitar を切り替える
 - Native: Capacitor iOS 対応。Pro 購入は `cordova-plugin-purchase` を介した iOS ネイティブ課金を前提とする
+- iOS の `AVAudioSession` は `.playback` を設定し、マナーモードでも音が鳴るようにする。起動時と `applicationDidBecomeActive` の両方で再適用する
 - Storage: 統計と entitlement は Capacitor Preferences を優先し、Web では `localStorage` にフォールバックする
 
 ## Structure
@@ -47,6 +48,8 @@
 ## Rules
 - パラメータ範囲・初期値はコード上の定数を正とする。`SPEC.md` には重複記載しない
 - Pro 機能の判定は entitlement とネイティブ課金状態の両方を考慮する。Web 上では購入フロー自体を成立させない前提で扱う
+- entitlement の同期は付与のみ行い、剥奪はしない。ストアの `owned()` はレシート読込中に false を返すため、この false を永続化してはならない
+- 音色の Pro 判定は `AudioEngine` を唯一の実施点とする。UI 側で選択中音色を synth に書き戻してはならない（保存済みの選択が失われるため）
 - 統計更新は回答時に即座にメモリ更新し、その後永続化する。履歴表示は `statsStore` の集計結果を正とする
 - 開発専用機能である virtual today と Force Pro は production では無効とする
 - 問題の重複回避ロジックや fixed root 時の再抽選ルールは `questionIdentity` を正とする

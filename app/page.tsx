@@ -874,9 +874,6 @@ export default function Home() {
       const nextIsPro = await getIsPro();
       if (active) {
         setIsProState(nextIsPro);
-        if (!nextIsPro) {
-          setInstrument("synth");
-        }
       }
     };
     void loadEntitlements();
@@ -890,9 +887,6 @@ export default function Home() {
       setIsPurchaseBusy(purchaseState.isBusy);
       setCanRestorePurchase(purchaseState.canRestore);
       setIsProState(purchaseState.isPro);
-      if (!purchaseState.isPro) {
-        setInstrument("synth");
-      }
     });
 
     void initializeProPurchase().then(() => {
@@ -900,9 +894,6 @@ export default function Home() {
       setIsPurchaseBusy(purchaseState.isBusy);
       setCanRestorePurchase(purchaseState.canRestore);
       setIsProState(purchaseState.isPro);
-      if (!purchaseState.isPro) {
-        setInstrument("synth");
-      }
     });
 
     return unsubscribe;
@@ -923,13 +914,14 @@ export default function Home() {
     return unsubscribe;
   }, []);
 
-  useEffect(() => {
-    audioEngineRef.current.setProStatus(isPro);
-  }, [isPro]);
-
+  // Pro status and instrument are applied together, and on changes to either: the
+  // engine silently substitutes synth for a sample instrument while it still believes
+  // the user is on the free plan, so a Pro user whose saved instrument loaded before
+  // their entitlement did would otherwise stay on synth until they re-picked it.
   useEffect(() => {
     let cancelled = false;
     const applyInstrument = async () => {
+      audioEngineRef.current.setProStatus(isPro);
       if (cancelled) {
         return;
       }
@@ -939,7 +931,7 @@ export default function Home() {
     return () => {
       cancelled = true;
     };
-  }, [instrument]);
+  }, [instrument, isPro]);
 
   const handlePurchaseContinue = useCallback(async (): Promise<string | null> => {
     const outcome = await purchasePro();
