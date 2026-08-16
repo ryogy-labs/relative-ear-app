@@ -5,7 +5,7 @@
 
 ## Stack
 - Framework: Next.js App Router + React + TypeScript
-- Audio: 独自 `AudioEngine` と `soundfont-player` を使い、synth / piano / guitar を切り替える
+- Audio: 独自 `AudioEngine` と `soundfont-player` を使い、synth / piano / guitar を切り替える。出力は master gain と soft clip を経由する
 - Native: Capacitor iOS 対応。Pro 購入は `cordova-plugin-purchase` を介した iOS ネイティブ課金を前提とする
 - iOS の `AVAudioSession` は `.playback` を設定し、マナーモードでも音が鳴るようにする。起動時と `applicationDidBecomeActive` の両方で再適用し、割り込み終了時にセッションを再アクティブ化する
 - Storage: 統計と entitlement は Capacitor Preferences を優先し、Web では `localStorage` にフォールバックする
@@ -51,6 +51,8 @@
 - entitlement の同期は付与のみ行い、剥奪はしない。ストアの `owned()` はレシート読込中に false を返すため、この false を永続化してはならない
 - 音色の Pro 判定は `AudioEngine` を唯一の実施点とする。UI 側で選択中音色を synth に書き戻してはならない（保存済みの選択が失われるため）
 - `AudioContext` の再開判定は「running 以外なら resume」とする。WebKit は割り込み時に非標準の `interrupted` state を使うため、`suspended` だけを見てはならない
+- すべての音は master gain → soft clip を経由して出力する。`context.destination` への直結を追加してはならない
+- クリップ防止には `WaveShaperNode`（`oversample: "none"`）を使う。`DynamicsCompressorNode` は 6ms の先読み遅延を持ち、かつ目標レベルでは音量を下げてしまうため使わない
 - 統計更新は回答時に即座にメモリ更新し、その後永続化する。履歴表示は `statsStore` の集計結果を正とする
 - 開発専用機能である virtual today と Force Pro は production では無効とする
 - 問題の重複回避ロジックや fixed root 時の再抽選ルールは `questionIdentity` を正とする
@@ -60,3 +62,4 @@
 - Web 版では課金できず、Pro フローの最終確認は iOS ネイティブ実機前提になる
 - 統計と entitlement はローカル保存ベースのため、バックアップやアカウント同期はない
 - Soundfont 読込は環境依存で失敗しうるため、sample instrument 選択時に synth へフォールバックする場合がある
+- 効果音は AudioEngine とは別の `AudioContext` を使うため、両者の出力は OS 側で合成される。アプリ内の soft clip では両者の合計を抑えられない

@@ -2,7 +2,13 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Capacitor } from "@capacitor/core";
-import { AudioEngine, resumeAudioContext, type InstrumentKey, type SampleStatus } from "./lib/audioEngine";
+import {
+  AudioEngine,
+  createMasterChain,
+  resumeAudioContext,
+  type InstrumentKey,
+  type SampleStatus,
+} from "./lib/audioEngine";
 import { getIsPro, setIsPro as persistIsPro } from "./lib/entitlements";
 import {
   buildQuestionKey,
@@ -595,6 +601,7 @@ const FIXED_ROOT_REROLL_MAX_TRIES = 10;
 
 function useSfx(enabled: boolean) {
   const audioContextRef = useRef<AudioContext | null>(null);
+  const masterGainRef = useRef<GainNode | null>(null);
 
   const ensureContext = useCallback(async (): Promise<AudioContext | null> => {
     if (!enabled || typeof window === "undefined") {
@@ -603,6 +610,7 @@ function useSfx(enabled: boolean) {
 
     if (!audioContextRef.current) {
       audioContextRef.current = new window.AudioContext();
+      masterGainRef.current = createMasterChain(audioContextRef.current);
     }
 
     await resumeAudioContext(audioContextRef.current);
@@ -630,7 +638,7 @@ function useSfx(enabled: boolean) {
       gain.gain.exponentialRampToValueAtTime(0.0001, startTime + duration);
 
       oscillator.connect(gain);
-      gain.connect(audioContext.destination);
+      gain.connect(masterGainRef.current ?? audioContext.destination);
 
       oscillator.start(startTime);
       oscillator.stop(startTime + duration);

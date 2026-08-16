@@ -46,6 +46,57 @@ function freqToMidi(freq: number): number {
   return Math.round(69 + 12 * Math.log2(freq / 440));
 }
 
+// Measured output was around -14 dBFS peak / -30 dBFS RMS, which is what users report as
+// too quiet. 2.5x puts a single synth note at roughly -6 dBFS; the worst case is a minor
+// second in harmony mode, where the two sines line up closely enough to reach ~0.86 —
+// still short of full scale.
+const MASTER_GAIN = 2.5;
+
+// Below the threshold the curve is exactly linear, so ordinary playback passes through
+// untouched and only a genuine overload gets rounded off. A WaveShaper with oversample
+// "none" is memoryless and adds no latency, unlike DynamicsCompressorNode, which carries
+// a 6 ms lookahead — audio has to stay in step with the interval being played.
+const SOFT_CLIP_THRESHOLD = 0.7;
+const SOFT_CLIP_CURVE_SIZE = 4096;
+
+// The buffer is allocated explicitly so the curve types as Float32Array<ArrayBuffer>,
+// which is what WaveShaperNode.curve requires.
+function createSoftClipCurve() {
+  const curve = new Float32Array(new ArrayBuffer(SOFT_CLIP_CURVE_SIZE * Float32Array.BYTES_PER_ELEMENT));
+
+  for (let i = 0; i < SOFT_CLIP_CURVE_SIZE; i += 1) {
+    const sample = (i / (SOFT_CLIP_CURVE_SIZE - 1)) * 2 - 1;
+    const magnitude = Math.abs(sample);
+    const shaped =
+      magnitude <= SOFT_CLIP_THRESHOLD
+        ? magnitude
+        : SOFT_CLIP_THRESHOLD +
+          (1 - SOFT_CLIP_THRESHOLD) * Math.tanh((magnitude - SOFT_CLIP_THRESHOLD) / (1 - SOFT_CLIP_THRESHOLD));
+    curve[i] = Math.sign(sample) * shaped;
+  }
+
+  return curve;
+}
+
+/**
+ * Builds `gain -> soft clip -> speakers` and hands back the gain node, which every sound
+ * should connect to instead of `context.destination`. Both the engine and the sound
+ * effects keep their own context, so each one needs its own chain.
+ */
+export function createMasterChain(context: AudioContext): GainNode {
+  const masterGain = context.createGain();
+  masterGain.gain.value = MASTER_GAIN;
+
+  const softClip = context.createWaveShaper();
+  softClip.curve = createSoftClipCurve();
+  softClip.oversample = "none";
+
+  masterGain.connect(softClip);
+  softClip.connect(context.destination);
+
+  return masterGain;
+}
+
 /**
  * Resumes a context that iOS has parked.
  *
@@ -71,6 +122,8 @@ export async function resumeAudioContext(context: AudioContext): Promise<void> {
 
 export class AudioEngine {
   private audioContext: AudioContext | null = null;
+
+  private masterGain: GainNode | null = null;
 
   private selectedInstrument: InstrumentKey = "synth";
 
@@ -125,6 +178,13 @@ export class AudioEngine {
     return this.audioContext;
   }
 
+  private getMasterGain(): GainNode {
+    if (!this.masterGain) {
+      this.masterGain = createMasterChain(this.getAudioContext());
+    }
+    return this.masterGain;
+  }
+
   /** Call this whenever the user's Pro status changes (e.g. after IAP restore). */
   setProStatus(isPro: boolean): void {
     this.isPro = isPro;
@@ -166,6 +226,7 @@ export class AudioEngine {
       const player = await loadSoundfont(context, SOUNDFONT_NAMES[instrument], {
         soundfont: "MuseScore_General",
         format: "mp3",
+        destination: this.getMasterGain(),
       });
       this.sfPlayers.set(instrument, player);
       this.sampleStatuses[instrument] = "ready";
@@ -217,7 +278,7 @@ export class AudioEngine {
     gain.gain.exponentialRampToValueAtTime(0.0001, now + durationSeconds);
 
     oscillator.connect(gain);
-    gain.connect(context.destination);
+    gain.connect(this.getMasterGain());
 
     oscillator.start(now);
     oscillator.stop(now + durationSeconds);
