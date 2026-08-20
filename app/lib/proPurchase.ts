@@ -80,14 +80,32 @@ async function waitForCdvPurchaseNamespace(): Promise<typeof CdvPurchase | null>
   return null;
 }
 
+/**
+ * Reconciles Pro against the store. Ownership is only ever granted here, never
+ * revoked: `owned()` reports false while the App Store receipt is still being
+ * loaded, and the productUpdated / receiptUpdated events that fire during
+ * initialization would otherwise persist that false over a real purchase and
+ * silently drop a paying user back to the free plan on every launch.
+ */
 async function syncEntitlementFromStore(): Promise<boolean> {
-  const ownedFromStore = purchaseStore ? purchaseStore.owned(PRO_PRODUCT_ID) : false;
-  const canTrustStoreOwnership = state.isNativeIOS && purchaseStore !== null;
-  const nextIsPro = canTrustStoreOwnership ? ownedFromStore : await getIsPro();
-  state.isPro = nextIsPro;
-  await setIsPro(nextIsPro);
-  emit();
-  return nextIsPro;
+  const ownedFromStore =
+    state.isNativeIOS && purchaseStore !== null && purchaseStore.owned(PRO_PRODUCT_ID);
+
+  if (ownedFromStore) {
+    await setIsPro(true);
+    if (!state.isPro) {
+      state.isPro = true;
+      emit();
+    }
+    return true;
+  }
+
+  const persistedIsPro = await getIsPro();
+  if (state.isPro !== persistedIsPro) {
+    state.isPro = persistedIsPro;
+    emit();
+  }
+  return persistedIsPro;
 }
 
 function getRegisteredProduct(): CdvPurchase.Product | undefined {

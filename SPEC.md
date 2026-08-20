@@ -5,8 +5,10 @@
 
 ## Stack
 - Framework: Next.js App Router + React + TypeScript
-- Audio: 独自 `AudioEngine` と `soundfont-player` を使い、synth / piano / guitar を切り替える
+- Audio: 独自 `AudioEngine` と `soundfont-player` を使い、synth / piano / guitar を切り替える。出力は master gain と soft clip を経由する
 - Native: Capacitor iOS 対応。Pro 購入は `cordova-plugin-purchase` を介した iOS ネイティブ課金を前提とする
+- iOS の `AVAudioSession` は `.playback` を設定し、`setActive(true)` まで行う。カテゴリ設定のみではマナーモードで鳴らない。起動時・`applicationDidBecomeActive`・割り込み終了時に適用する
+- ただし `AVAudioSession` の設定だけではマナーモードを回避できない。WKWebView は別プロセスで音を鳴らし、WebKit は `<audio>` / `<video>` 要素の再生のみをメディア扱いし、素の `AudioContext` はアンビエント扱いにしてミュートする。`iosSilentModeAudio.ts` の不可聴 `<audio>` ループがページをメディア再生側に置くことで出題音が鳴る。この再生を止めるとマナーモードで無音に戻る
 - Storage: 統計と entitlement は Capacitor Preferences を優先し、Web では `localStorage` にフォールバックする
 
 ## Structure
@@ -17,6 +19,7 @@
 - `app/lib/proPurchase.ts`: iOS ネイティブ課金の初期化、購入、復元、購読状態通知を担う
 - `app/lib/questionIdentity.ts`: 固定 root 時の連続同一問題回避ロジックを担う
 - `app/lib/today.ts`: 履歴集計用の「今日」判定と開発用 virtual today を担う
+- `app/lib/iosSilentModeAudio.ts`: iOS のマナーモード対策として不可聴の `<audio>` 要素をループ再生する
 - `app/lib/useProUpsell.tsx` / `app/components/ProUpsellModal.tsx`: Pro アップセル UI を担う
 
 ## Core Flows
@@ -47,6 +50,14 @@
 ## Rules
 - パラメータ範囲・初期値はコード上の定数を正とする。`SPEC.md` には重複記載しない
 - Pro 機能の判定は entitlement とネイティブ課金状態の両方を考慮する。Web 上では購入フロー自体を成立させない前提で扱う
+- entitlement の同期は付与のみ行い、剥奪はしない。ストアの `owned()` はレシート読込中に false を返すため、この false を永続化してはならない
+- 音色の Pro 判定は `AudioEngine` を唯一の実施点とする。UI 側で選択中音色を synth に書き戻してはならない（保存済みの選択が失われるため）
+- `AudioContext` の再開判定は「running 以外なら resume」とする。WebKit は割り込み時に非標準の `interrupted` state を使うため、`suspended` だけを見てはならない
+- すべての音は master gain → soft clip を経由して出力する。`context.destination` への直結を追加してはならない
+- クリップ防止には `WaveShaperNode`（`oversample: "none"`）を使う。`DynamicsCompressorNode` は 6ms の先読み遅延を持ち、かつ目標レベルでは音量を下げてしまうため使わない
+- 音色ごとのゲインはピーク一致ではなく、発音から 300ms（聴覚の積分時間相当）の RMS を基準にする。ただし RMS 一致では純正弦波が実機で小さく聞こえる（エネルギーが基音に集中し、スマホのスピーカーが低域を削るため）ので、シンセは測定値より上、サンプル音源は下に振る。最終判断は実機の耳
+- 効果音は出題音より小さくする。ただし差はピークで 1dB 程度に留める。短い音は同じピークでも小さく聞こえるため、大きく下げると聞こえなくなる
+- シンセのエンベロープ形状（減衰カーブ）は変更しない。既存ユーザーの音色体験が変わるため、音量調整はピーク値で行う
 - 統計更新は回答時に即座にメモリ更新し、その後永続化する。履歴表示は `statsStore` の集計結果を正とする
 - 開発専用機能である virtual today と Force Pro は production では無効とする
 - 問題の重複回避ロジックや fixed root 時の再抽選ルールは `questionIdentity` を正とする
@@ -56,3 +67,5 @@
 - Web 版では課金できず、Pro フローの最終確認は iOS ネイティブ実機前提になる
 - 統計と entitlement はローカル保存ベースのため、バックアップやアカウント同期はない
 - Soundfont 読込は環境依存で失敗しうるため、sample instrument 選択時に synth へフォールバックする場合がある
+- `soundfont-player` は `FluidR3_GM` 以外の soundfont 指定を MusyngKite にフォールバックするため、`MuseScore_General` の指定は効いていない
+- 効果音は AudioEngine とは別の `AudioContext` を使うため、両者の出力は OS 側で合成される。アプリ内の soft clip では両者の合計を抑えられない

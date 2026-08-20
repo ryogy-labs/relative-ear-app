@@ -1,13 +1,55 @@
 import UIKit
 import Capacitor
+import AVFoundation
 
 @UIApplicationMain
 class AppDelegate: UIResponder, UIApplicationDelegate {
 
     var window: UIWindow?
 
+    // The WebView's default audio session follows the ring/silent switch, which leaves an
+    // ear training app silent in silent mode. `.playback` opts out of the switch, and the
+    // session has to be activated as well or the WebView's own configuration keeps
+    // winning. Activating means opening the app stops whatever else was playing, which is
+    // the intended trade for an app whose whole purpose is listening to pitches.
+    //
+    // This is necessary but not sufficient. WKWebView plays audio from its own process
+    // with its own session, and WebKit treats bare WebAudio as ambient no matter what the
+    // app asks for — see `iosSilentModeAudio.ts` for the other half.
+    private func configureAudioSession() {
+        let session = AVAudioSession.sharedInstance()
+        do {
+            try session.setCategory(.playback, mode: .default)
+            try session.setActive(true)
+        } catch {
+            print("[audio] failed to configure session: \(error)")
+        }
+    }
+
+    // `.playback` is not mixable, so another app starting audio interrupts this one and
+    // iOS hands the session back only when asked. Without this the WebView's
+    // AudioContext stays parked and the app is silent after the user returns.
+    @objc private func handleAudioSessionInterruption(_ notification: Notification) {
+        guard
+            let info = notification.userInfo,
+            let rawType = info[AVAudioSessionInterruptionTypeKey] as? UInt,
+            AVAudioSession.InterruptionType(rawValue: rawType) == .ended
+        else {
+            return
+        }
+
+        configureAudioSession()
+    }
+
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         // Override point for customization after application launch.
+        configureAudioSession()
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleAudioSessionInterruption(_:)),
+            name: AVAudioSession.interruptionNotification,
+            object: AVAudioSession.sharedInstance()
+        )
         return true
     }
 
@@ -27,6 +69,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
 
     func applicationDidBecomeActive(_ application: UIApplication) {
         // Restart any tasks that were paused (or not yet started) while the application was inactive. If the application was previously in the background, optionally refresh the user interface.
+        configureAudioSession()
     }
 
     func applicationWillTerminate(_ application: UIApplication) {

@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Build output that `cap sync` copies into the native project.
+    "ios/App/App/public/**",
   ]),
 ]);
 

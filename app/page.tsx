@@ -2,7 +2,14 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Capacitor } from "@capacitor/core";
-import { AudioEngine, type InstrumentKey, type SampleStatus } from "./lib/audioEngine";
+import {
+  AudioEngine,
+  createMasterChain,
+  resumeAudioContext,
+  SFX_MASTER_GAIN,
+  type InstrumentKey,
+  type SampleStatus,
+} from "./lib/audioEngine";
 import { getIsPro, setIsPro as persistIsPro } from "./lib/entitlements";
 import {
   buildQuestionKey,
@@ -595,6 +602,7 @@ const FIXED_ROOT_REROLL_MAX_TRIES = 10;
 
 function useSfx(enabled: boolean) {
   const audioContextRef = useRef<AudioContext | null>(null);
+  const masterGainRef = useRef<GainNode | null>(null);
 
   const ensureContext = useCallback(async (): Promise<AudioContext | null> => {
     if (!enabled || typeof window === "undefined") {
@@ -603,11 +611,10 @@ function useSfx(enabled: boolean) {
 
     if (!audioContextRef.current) {
       audioContextRef.current = new window.AudioContext();
+      masterGainRef.current = createMasterChain(audioContextRef.current, SFX_MASTER_GAIN);
     }
 
-    if (audioContextRef.current.state === "suspended") {
-      await audioContextRef.current.resume();
-    }
+    await resumeAudioContext(audioContextRef.current);
 
     return audioContextRef.current;
   }, [enabled]);
@@ -632,7 +639,7 @@ function useSfx(enabled: boolean) {
       gain.gain.exponentialRampToValueAtTime(0.0001, startTime + duration);
 
       oscillator.connect(gain);
-      gain.connect(audioContext.destination);
+      gain.connect(masterGainRef.current ?? audioContext.destination);
 
       oscillator.start(startTime);
       oscillator.stop(startTime + duration);
@@ -663,8 +670,11 @@ function useSfx(enabled: boolean) {
       }
 
       const now = audioContext.currentTime;
-      playTone(audioContext, 220, now, 0.14, "square", 0.14);
-      playTone(audioContext, 180, now + 0.11, 0.16, "sine", 0.11);
+      // Quieter than the correct sound, and quieter again than its amplitude suggests it
+      // needs to be: the square wave's harmonics make it read as louder than a sine at the
+      // same level.
+      playTone(audioContext, 220, now, 0.14, "square", 0.095);
+      playTone(audioContext, 180, now + 0.11, 0.16, "sine", 0.08);
     } catch {
       // Avoid UI-breaking errors on unsupported/restricted audio contexts.
     }
@@ -874,9 +884,6 @@ export default function Home() {
       const nextIsPro = await getIsPro();
       if (active) {
         setIsProState(nextIsPro);
-        if (!nextIsPro) {
-          setInstrument("synth");
-        }
       }
     };
     void loadEntitlements();
@@ -890,9 +897,6 @@ export default function Home() {
       setIsPurchaseBusy(purchaseState.isBusy);
       setCanRestorePurchase(purchaseState.canRestore);
       setIsProState(purchaseState.isPro);
-      if (!purchaseState.isPro) {
-        setInstrument("synth");
-      }
     });
 
     void initializeProPurchase().then(() => {
@@ -900,9 +904,6 @@ export default function Home() {
       setIsPurchaseBusy(purchaseState.isBusy);
       setCanRestorePurchase(purchaseState.canRestore);
       setIsProState(purchaseState.isPro);
-      if (!purchaseState.isPro) {
-        setInstrument("synth");
-      }
     });
 
     return unsubscribe;
@@ -923,13 +924,14 @@ export default function Home() {
     return unsubscribe;
   }, []);
 
-  useEffect(() => {
-    audioEngineRef.current.setProStatus(isPro);
-  }, [isPro]);
-
+  // Pro status and instrument are applied together, and on changes to either: the
+  // engine silently substitutes synth for a sample instrument while it still believes
+  // the user is on the free plan, so a Pro user whose saved instrument loaded before
+  // their entitlement did would otherwise stay on synth until they re-picked it.
   useEffect(() => {
     let cancelled = false;
     const applyInstrument = async () => {
+      audioEngineRef.current.setProStatus(isPro);
       if (cancelled) {
         return;
       }
@@ -939,7 +941,7 @@ export default function Home() {
     return () => {
       cancelled = true;
     };
-  }, [instrument]);
+  }, [instrument, isPro]);
 
   const handlePurchaseContinue = useCallback(async (): Promise<string | null> => {
     const outcome = await purchasePro();
