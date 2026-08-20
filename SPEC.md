@@ -8,6 +8,7 @@
 - Audio: 独自 `AudioEngine` と `soundfont-player` を使い、synth / piano / guitar を切り替える。出力は master gain と soft clip を経由する
 - Native: Capacitor iOS 対応。Pro 購入は `cordova-plugin-purchase` を介した iOS ネイティブ課金を前提とする
 - iOS の `AVAudioSession` は `.playback` を設定し、`setActive(true)` まで行う。カテゴリ設定のみではマナーモードで鳴らない。起動時・`applicationDidBecomeActive`・割り込み終了時に適用する
+- ただし `AVAudioSession` の設定だけではマナーモードを回避できない。WKWebView は別プロセスで音を鳴らし、WebKit は `<audio>` / `<video>` 要素の再生のみをメディア扱いし、素の `AudioContext` はアンビエント扱いにしてミュートする。`iosSilentModeAudio.ts` の不可聴 `<audio>` ループがページをメディア再生側に置くことで出題音が鳴る。この再生を止めるとマナーモードで無音に戻る
 - Storage: 統計と entitlement は Capacitor Preferences を優先し、Web では `localStorage` にフォールバックする
 
 ## Structure
@@ -18,6 +19,7 @@
 - `app/lib/proPurchase.ts`: iOS ネイティブ課金の初期化、購入、復元、購読状態通知を担う
 - `app/lib/questionIdentity.ts`: 固定 root 時の連続同一問題回避ロジックを担う
 - `app/lib/today.ts`: 履歴集計用の「今日」判定と開発用 virtual today を担う
+- `app/lib/iosSilentModeAudio.ts`: iOS のマナーモード対策として不可聴の `<audio>` 要素をループ再生する
 - `app/lib/useProUpsell.tsx` / `app/components/ProUpsellModal.tsx`: Pro アップセル UI を担う
 
 ## Core Flows
